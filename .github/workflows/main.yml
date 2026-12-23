@@ -1,0 +1,92 @@
+
+name: Build ZWS AI Pro APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential git zip unzip \
+            autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev \
+            libncursesw5-dev libtinfo6 \
+            cmake libffi-dev libssl-dev \
+            libltdl-dev libsqlite3-dev
+
+      - name: Extract project ZIP
+        run: |
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ERROR: Project ZIP not found!"
+            exit 1
+          fi
+
+          mkdir -p project
+          unzip -q "$ZIP_FILE" -d project
+
+          SPEC_FILE=$(find project -name buildozer.spec | head -n 1)
+
+          if [ -z "$SPEC_FILE" ]; then
+            echo "ERROR: buildozer.spec not found!"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$SPEC_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Project found at: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Install Buildozer
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install cython==0.29.36 buildozer
+
+      - name: Verify project files
+        run: |
+          cd "$PROJECT_DIR"
+          test -f main.py
+          test -f buildozer.spec
+          test -d frontend
+          echo "Project verification successful"
+
+      - name: Build Android APK
+        run: |
+          cd "$PROJECT_DIR"
+          buildozer android debug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZWS-AI-Pro-debug-APK
+          path: project/**/bin/*.apk
+          if-no-files-found: error
