@@ -115,28 +115,63 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import re
           from pathlib import Path
 
           path = Path(os.environ["PROJECT_DIR"]) / "buildozer.spec"
-          content = path.read_text()
+          lines = path.read_text(encoding="utf-8-sig").splitlines()
 
-          if "android.skip_update" not in content:
-              marker = "\n[buildozer]"
-              setting = "\nandroid.skip_update = True\n"
+          app_start = None
 
-              if marker in content:
-                  content = content.replace(
-                      marker, setting + marker, 1
-                  )
-              else:
-                  content += setting
+          for i, line in enumerate(lines):
+              if line.strip().lower() == "[app]":
+                  app_start = i
+                  break
 
-              path.write_text(content)
+          if app_start is None:
+              raise SystemExit("ERROR: [app] section not found")
+
+          app_end = len(lines)
+
+          for i in range(app_start + 1, len(lines)):
+              if re.match(r"^\s*\[.+\]\s*$", lines[i]):
+                  app_end = i
+                  break
+
+          settings = {
+              "android.minapi": "24",
+              "android.skip_update": "True",
+          }
+
+          for key, value in settings.items():
+              pattern = re.compile(
+                  r"^\s*" + re.escape(key) + r"\s*="
+              )
+
+              found = False
+
+              for i in range(app_start + 1, app_end):
+                  if pattern.match(lines[i]):
+                      lines[i] = f"{key} = {value}"
+                      found = True
+                      break
+
+              if not found:
+                  lines.insert(app_end, f"{key} = {value}")
+                  app_end += 1
+
+          path.write_text(
+              "\n".join(lines) + "\n",
+              encoding="utf-8"
+          )
 
           print("Buildozer configuration updated.")
+          print("android.minapi = 24")
+          print("android.skip_update = True")
           PY
 
-          grep -n "android.skip_update" "$PROJECT_DIR/buildozer.spec"
+          grep -nE "android.minapi|android.skip_update" \
+            "$PROJECT_DIR/buildozer.spec"
 
       - name: Install Buildozer
         run: |
@@ -162,7 +197,8 @@ jobs:
           test -d core
           test -d bridge
 
-          grep -E "package.name|package.domain" buildozer.spec || true
+          grep -E "package.name|package.domain|android.minapi" \
+            buildozer.spec || true
 
           echo "ZWS AI Pro verification completed."
 
