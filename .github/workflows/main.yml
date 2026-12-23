@@ -119,7 +119,10 @@ jobs:
           from pathlib import Path
 
           path = Path(os.environ["PROJECT_DIR"]) / "buildozer.spec"
-          lines = path.read_text(encoding="utf-8-sig").splitlines()
+
+          lines = path.read_text(
+              encoding="utf-8-sig"
+          ).splitlines()
 
           app_start = None
 
@@ -141,6 +144,7 @@ jobs:
           settings = {
               "android.minapi": "24",
               "android.skip_update": "True",
+              "p4a.branch": "develop",
           }
 
           for key, value in settings.items():
@@ -157,7 +161,10 @@ jobs:
                       break
 
               if not found:
-                  lines.insert(app_end, f"{key} = {value}")
+                  lines.insert(
+                      app_end,
+                      f"{key} = {value}"
+                  )
                   app_end += 1
 
           path.write_text(
@@ -166,11 +173,10 @@ jobs:
           )
 
           print("Buildozer configuration updated.")
-          print("android.minapi = 24")
-          print("android.skip_update = True")
           PY
 
-          grep -nE "android.minapi|android.skip_update" \
+          grep -nE \
+            "android.minapi|android.skip_update|p4a.branch" \
             "$PROJECT_DIR/buildozer.spec"
 
       - name: Install Buildozer
@@ -197,8 +203,9 @@ jobs:
           test -d core
           test -d bridge
 
-          grep -E "package.name|package.domain|android.minapi" \
-            buildozer.spec || true
+          grep -E \
+            "package.name|package.domain|android.minapi|p4a.branch" \
+            buildozer.spec
 
           echo "ZWS AI Pro verification completed."
 
