@@ -1,4 +1,3 @@
-
 name: Build ZWS AI Pro APK
 
 on:
@@ -47,7 +46,7 @@ jobs:
         run: |
           set -e
 
-          ZIP_FILE="ZWS-AI-Pro-2.1.0-Integrated-GitHub.zip"
+          ZIP_FILE="ZWS-AI-Pro-2.1.0-Integrated-GitHub-1.zip"
 
           test -f "$ZIP_FILE"
 
@@ -123,7 +122,6 @@ jobs:
 
           if "android.skip_update" not in content:
               marker = "\n[buildozer]"
-
               setting = "\nandroid.skip_update = True\n"
 
               if marker in content:
