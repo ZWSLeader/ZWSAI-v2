@@ -16,105 +16,157 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+          java-version: "17"
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential git zip unzip \
-            autoconf libtool pkg-config \
+            git zip unzip curl \
+            build-essential autoconf \
+            libtool pkg-config \
             zlib1g-dev libncurses5-dev \
             libncursesw5-dev libtinfo6 \
             cmake libffi-dev libssl-dev \
             libltdl-dev libsqlite3-dev
 
-      - name: Extract project ZIP
+      - name: Extract ZWS AI Pro
+        shell: bash
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f -iname "*.zip" | head -n 1)
-          test -n "$ZIP_FILE"
+          set -e
+
+          ZIP_FILE="ZWS-AI-Pro-2.1.0-Integrated-GitHub.zip"
+
+          test -f "$ZIP_FILE"
 
           mkdir -p project
           unzip -q "$ZIP_FILE" -d project
 
           SPEC=$(find project -name buildozer.spec | head -n 1)
+
           test -n "$SPEC"
 
           PROJECT_DIR=$(dirname "$SPEC")
+
+          test -f "$PROJECT_DIR/main.py"
+          test -f "$PROJECT_DIR/requirements.txt"
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "SPEC=$SPEC" >> "$GITHUB_ENV"
 
-      - name: Install stable Android SDK
+          echo "Project extracted successfully:"
+          ls -la "$PROJECT_DIR"
+
+      - name: Install Android SDK
+        shell: bash
         run: |
-          SDK="$ANDROID_HOME"
+          set -e
 
-          SDKMANAGER=$(find "$SDK" -type f -name sdkmanager | head -n 1)
-          test -n "$SDKMANAGER"
+          SDK_ROOT="$HOME/.buildozer/android/platform/android-sdk"
 
-          API=$(grep -E '^[[:space:]]*android.api[[:space:]]*=' "$PROJECT_DIR/buildozer.spec" | head -n 1 | cut -d= -f2 | tr -d ' ')
+          mkdir -p "$SDK_ROOT/cmdline-tools"
 
-          if [ -z "$API" ]; then
-            API=36
-          fi
+          curl -fL \
+            https://dl.google.com/android/repository/commandlinetools-linux-13114758_latest.zip \
+            -o "$RUNNER_TEMP/android-tools.zip"
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
+          mkdir -p "$RUNNER_TEMP/android-tools"
 
-          "$SDKMANAGER" --sdk_root="$SDK" \
+          unzip -q "$RUNNER_TEMP/android-tools.zip" \
+            -d "$RUNNER_TEMP/android-tools"
+
+          mv "$RUNNER_TEMP/android-tools/cmdline-tools" \
+            "$SDK_ROOT/cmdline-tools/latest"
+
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$SDK_ROOT" --licenses || true
+
+          "$SDKMANAGER" \
+            --sdk_root="$SDK_ROOT" \
+            --install \
             "platform-tools" \
-            "platforms;android-$API" \
-            "build-tools;37.0.0"
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
-          mkdir -p "$SDK/tools/bin"
-          ln -sf "$SDKMANAGER" "$SDK/tools/bin/sdkmanager"
+          mkdir -p "$SDK_ROOT/tools/bin"
 
-          echo "Android SDK prepared"
-          ls "$SDK/build-tools"
+          ln -sf "$SDKMANAGER" \
+            "$SDK_ROOT/tools/bin/sdkmanager"
+
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
 
       - name: Configure Buildozer
+        shell: bash
         run: |
           python - <<'PY'
           import os
-          from configparser import ConfigParser
+          from pathlib import Path
 
-          path = os.environ["PROJECT_DIR"] + "/buildozer.spec"
+          path = Path(os.environ["PROJECT_DIR"]) / "buildozer.spec"
+          content = path.read_text()
 
-          config = ConfigParser()
-          config.read(path)
+          if "android.skip_update" not in content:
+              marker = "\n[buildozer]"
 
-          config.set("app", "android.sdk_path", os.environ["ANDROID_HOME"])
-          config.set("app", "android.skip_update", "True")
-          config.set("app", "android.accept_sdk_license", "True")
+              setting = "\nandroid.skip_update = True\n"
 
-          with open(path, "w") as f:
-              config.write(f)
+              if marker in content:
+                  content = content.replace(
+                      marker, setting + marker, 1
+                  )
+              else:
+                  content += setting
 
-          print("Buildozer configured successfully")
+              path.write_text(content)
+
+          print("Buildozer configuration updated.")
           PY
+
+          grep -n "android.skip_update" "$PROJECT_DIR/buildozer.spec"
 
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install cython==0.29.36 buildozer
+          pip install "Cython==0.29.36" "buildozer==1.5.0"
 
-      - name: Verify project
+      - name: Install project requirements
         run: |
           cd "$PROJECT_DIR"
+          pip install -r requirements.txt
+
+      - name: Refresh Python-for-Android
+        run: |
+          rm -rf "$PROJECT_DIR/.buildozer/android/platform/python-for-android"
+
+      - name: Verify project configuration
+        run: |
+          cd "$PROJECT_DIR"
+
           test -f main.py
           test -f buildozer.spec
           test -d frontend
-          echo "Project verification successful"
+          test -d core
+          test -d bridge
+
+          grep -E "package.name|package.domain" buildozer.spec || true
+
+          echo "ZWS AI Pro verification completed."
 
       - name: Build Android APK
         run: |
