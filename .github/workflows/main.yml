@@ -46,7 +46,7 @@ jobs:
         run: |
           set -e
 
-          ZIP_FILE="ZWS-AI-Pro-2.1.0-Integrated-GitHub-1.zip"
+          ZIP_FILE="ZWS-AI-Pro-3.11.0.zip"
 
           test -f "$ZIP_FILE"
 
