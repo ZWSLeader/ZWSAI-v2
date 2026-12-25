@@ -46,7 +46,7 @@ jobs:
         run: |
           set -e
 
-          ZIP_FILE="ZWS-AI-Pro-3.11.0.zip"
+          ZIP_FILE="ZWS-AI-Pro-2.25.0.zip"
 
           test -f "$ZIP_FILE"
 
@@ -208,6 +208,20 @@ jobs:
             buildozer.spec
 
           echo "ZWS AI Pro verification completed."
+
+      # Uses the fixed key if the secret exists; otherwise the build works as before
+      - name: Fixed signing key
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+            echo "Fixed signing key installed."
+          else
+            echo "No signing secret; using a temporary key."
+          fi
 
       - name: Build Android APK
         run: |
